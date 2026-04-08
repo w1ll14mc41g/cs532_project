@@ -121,6 +121,13 @@ pip install 'apache-beam>=2.54.0,<=2.61.0' --no-build-isolation --prefer-binary
 pip install -r requirements.txt
 ```
 
+If Error:
+
+```bash
+pip install setuptools==69.5.1 wheel
+pip install --no-build-isolation -r requirements.txt
+```
+
 ### Option B — miniforge / conda (recommended on Apple Silicon)
 
 conda-forge ships native arm64 binaries for PyFlink and apache-beam,
