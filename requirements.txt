@@ -10,6 +10,10 @@
 #   pip install -r requirements.txt
 # ============================================================
 
+# Dependencies added due to pip errors.
+Cython >= 0.29.31, < 3.0
+setuptools<81.0.0
+
 # Stream processing
 # 2.1.x is the latest stable release; supports Python 3.9-3.12
 # 1.18-1.19 also works but requires Python <= 3.11
