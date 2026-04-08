@@ -1,0 +1,36 @@
+# ============================================================
+# Python version requirement: 3.9, 3.10, 3.11, or 3.12
+# PyFlink has NO wheels for Python 3.13 or 3.14.
+# Recommended: Python 3.11 (best wheel coverage across all deps)
+#
+# Quick setup:
+#   brew install python@3.11          # if not already installed
+#   python3.11 -m venv .venv
+#   source .venv/bin/activate
+#   pip install -r requirements.txt
+# ============================================================
+
+# Stream processing
+# 2.1.x is the latest stable release; supports Python 3.9-3.12
+# 1.18-1.19 also works but requires Python <= 3.11
+apache-flink>=1.18.0,<2.2.0
+
+# Machine learning
+# 1.5+ avoids the broken numpy==2.0.0rc1 build dep present in 1.4.2
+scikit-learn>=1.5.0,<2.0.0
+modAL-python>=0.4.1
+
+# Experiment tracking
+mlflow>=2.13.0,<3.0.0
+
+# Numerical operations
+# numpy 2.x is required for scikit-learn 1.5+ on Python 3.12+
+numpy>=1.26.0,<3.0.0
+
+# Plotting (experiments)
+matplotlib>=3.8.0
+pandas>=2.2.0
+
+# Testing
+pytest>=8.1.0
+pytest-cov>=5.0.0
