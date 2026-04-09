@@ -231,7 +231,7 @@ Tests do NOT require a running Flink cluster or a network connection. The MNIST-
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Nibedita Biswal** | `src/data/mnist_stream.py`, `src/operators/source.py` – Flink source operator, MNIST stream simulation, concept drift scheduling via numpy                               |
 | **William Cai**     | `src/operators/inference.py` (inference path), `src/metrics/logging.py` – SGDClassifier.predict() integration, output sink, MLflow latency logging                       |
-| **Skye Iley**       | `src/active_learning/token_bucket.py`, `src/operators/inference.py` (labeling path) – modAL UncertaintySampler, ValueState token bucket, side output labeling pipeline   |
+| **Skye Iley**       | `src/active_learning/labeling_budget.py`, `src/operators/inference.py` (labeling path) – modAL UncertaintySampler, ValueState token bucket, side output labeling pipeline   |
 | **Batuhan Guner**   | `src/operators/training.py`, `src/eviction/` – KeyedProcessFunction, ListState replay buffer, ProcessingTimeTimer, BroadcastStream weight update, both eviction policies |
 
 ---
