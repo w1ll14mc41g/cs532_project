@@ -46,9 +46,9 @@ class LabelBudget(FlatMapFunction):
 
     def open(self, runtime_context: RuntimeContext):
         # sets up the ValueStates
-        descriptor = ValueStateDescriptor("Number of items remaining in the window")
+        descriptor = ValueStateDescriptor("Number of items remaining in the window", Types.INT())
         self.window_counter = runtime_context.get_state(descriptor)
-        descriptor = ValueStateDescriptor("Number of items sent to the labeler")
+        descriptor = ValueStateDescriptor("Number of items sent to the labeler", Types.INT())
         self.labeled_counter = runtime_context.get_state(descriptor)
     
     def flat_map(self, value: LabeledSample):
