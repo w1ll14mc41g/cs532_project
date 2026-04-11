@@ -6,7 +6,7 @@ Responsibility: modAL UncertaintySampler integration
 
 Design
 ------
-(example from source.py -- update when done)
+(example from previous one -- update when done)
 For local MiniCluster testing ``from_collection()`` is sufficient and no
 explicit sleep is needed (the downstream operators become the bottleneck).
 ``MNISTSourceFunction`` is used when ``config.emission_rate_ms > 0`` and the
@@ -28,16 +28,13 @@ import scipy as sp
 import threading
 import time
 #import pyflink as flink
+from pyflink.datastream import KeyedProcessFunction
 from pyflink.datastream import StreamExecutionEnvironment, OutputTag, ProcessFunction, FlatMapFunction, RuntimeContext
 from pyflink.datastream.state import ValueStateDescriptor
 from pyflink.common.typeinfo import Types
-from config import StreamMLConfig as config
-from data.mnist_stream import MNISTRecord, LabeledSample
+from src.config import StreamMLConfig as config
 
-MNIST_RECORD = Types.ROW([Types.INT(),Types.PRIMITIVE_ARRAY(Types.DOUBLE()),Types.INT(),Types.BOOLEAN(),Types.DOUBLE()])
-LABELED_SAMPLE = Types.ROW([Types.PRIMITIVE_ARRAY(Types.DOUBLE()),Types.INT(),Types.INT(),Types.DOUBLE(), Types.DOUBLE])
-
-class LabelBudget(FlatMapFunction):
+class LabelBudget(KeyedProcessFunction):
 
     def __init__(self):
         # this is a ValueState counting the number of items left within the window
@@ -51,9 +48,10 @@ class LabelBudget(FlatMapFunction):
         descriptor = ValueStateDescriptor("Number of items sent to the labeler", Types.INT())
         self.labeled_counter = runtime_context.get_state(descriptor)
     
-    def flat_map(self, value: LabeledSample):
+    def process_element(self, value, ctx):
         
         # Creating this variable here for testing/placeholder purposes. We should put this in config or define a way to calculate uncertainty threshold over sliding window
+        # should this be min?
         uncertainty_threshold = 0.5
         
         # gets the current value of the counter
@@ -68,9 +66,24 @@ class LabelBudget(FlatMapFunction):
         new_win_count = current_win_count - 1
         self.window_counter.update(new_win_count)
 
+        if hasattr(value, 'uncertainty'):
+            current_unc = value.uncertainty
+        else:
+            # Eğer veri Tuple geliyorsa uncertainty 3. indeksteydi
+            current_unc = value[3] 
+        # -------------------------------
+
+        # Şimdi bu değişkeni kullanabilirsin
+        if current_unc > uncertainty_threshold and current_num_labeled < config.tokens_per_window:
+            self.labeled_counter.update(current_num_labeled + 1)
+            yield value
+
+        if new_win_count <= 0:
+            self.window_counter.clear()
+            self.labeled_counter.clear()
         # for the first tokens_per_window elements in the window that meet the uncertainty requirement, emit them, otherwise do nothing
         # (for example, with window_size 1, if the number remaining in the window is 9 after adding the first item, it will see 10-9 <= 1 and add it)
-        if value.uncertainty_score > uncertainty_threshold  and current_num_labeled <= config.tokens_per_window:
+        if current_unc > uncertainty_threshold and current_num_labeled < config.tokens_per_window:
             self.labeled_counter.update(current_num_labeled + 1)
             yield value
         # if there are no tokens left in the window after adding this one, we can reset the counters.
@@ -80,14 +93,12 @@ class LabelBudget(FlatMapFunction):
 
 
 # example use within the stream(s)
-def run_example_stream_labeling():
+def run_example_stream_inference():
     
     # setting up the DataStream. This will be a stream of uncertainty values/arrays sent to the label budget manager for potentially being forwarded to the labeler.
     env = StreamExecutionEnvironment.get_execution_environment()
-    # just an example to show the uncertainty score plus the other record info, this is using the wrong types for actual use
-    uncertainty_stream = env.from_collection([[0.1,record1],[0.3,record2],[0.5,record3],[0.2,record4],[0.4,record5]], type_info=LABELED_SAMPLE)
+    uncertainty_stream = env.from_collection([[0.1,0.2],[0.3,0.4],[0.5,0.1],[0.2,0.3],[0.4,0.5]], type_info=Types.PRIMITIVE_ARRAY(Types.DOUBLE()))
 
-    # this is the code that filters by the labeling budget to be sent to the training system/buffer.
+    # this is the code that filters by the labeling budget to be sent to the labeler.
     # (key may not be necessary) Makes sure the stream of uncertainty values follows the labeling budget
-    training_input = uncertainty_stream.keyBy(lambda x: x).flat_map(LabelBudget(), type_info=LABELED_SAMPLE)
-    training_input.print()
+    labeler_input = uncertainty_stream.keyBy(lambda x: x).process(LabelBudget())
