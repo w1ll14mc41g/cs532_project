@@ -73,7 +73,7 @@ class LabelBudget(KeyedProcessFunction):
             current_unc = value[3] 
         # -------------------------------
 
-        # Şimdi bu değişkeni kullanabilirsin
+        
         if current_unc > uncertainty_threshold and current_num_labeled < config.tokens_per_window:
             self.labeled_counter.update(current_num_labeled + 1)
             yield value
