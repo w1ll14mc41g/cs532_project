@@ -161,3 +161,16 @@ class StreamMLConfig:
             cfg  = base.override(eviction_policy="reservoir", buffer_size=250)
         """
         return dataclasses.replace(self, **kwargs)
+
+
+    # Training configuration
+    train_interval_ms: int = 5000  # Milliseconds
+    """Training timer interval in milliseconds (fires partial_fit)."""
+
+    # Active learning / labeling budget configuration
+    # Min uncertainty score required to label sample (0.0-1.0)
+    uncertainty_threshold: float = 0.5
+
+    uncertainty_method: str = "margin"
+    # uncertainty_method: str = "entropy"
+    # uncertainty_method: str = "least_confidence"
