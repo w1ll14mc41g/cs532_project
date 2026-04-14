@@ -69,11 +69,11 @@ class LabelBudget(KeyedProcessFunction):
         if hasattr(value, 'uncertainty'):
             current_unc = value.uncertainty
         else:
-            # Eğer veri Tuple geliyorsa uncertainty 3. indeksteydi
+            
             current_unc = value[3] 
         # -------------------------------
 
-        # Şimdi bu değişkeni kullanabilirsin
+        
         if current_unc > uncertainty_threshold and current_num_labeled < config.tokens_per_window:
             self.labeled_counter.update(current_num_labeled + 1)
             yield value
