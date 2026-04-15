@@ -112,7 +112,7 @@ class InferenceLabelingFunction(KeyedBroadcastProcessFunction):
         curr_tokens = token_state.value()
         if curr_tokens is None:
             curr_tokens = self.config.tokens_per_window
-            token_state.update(current_tokens)
+            token_state.update(curr_tokens)
             
         curr_window_count = window_state.value()
         if curr_window_count is None:

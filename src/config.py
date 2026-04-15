@@ -139,7 +139,12 @@ class StreamMLConfig:
 
     checkpoint_interval_ms: int = 10_000
     """Flink checkpointing interval in milliseconds (0 = disabled)."""
-
+    
+    # ------------------------------------------------------------------ #
+    # Logging                                                               #
+    # ------------------------------------------------------------------ #
+    verbose: bool = False
+    """When True, enables debugging prints for the logger"""
     # ------------------------------------------------------------------ #
     # Helpers                                                              #
     # ------------------------------------------------------------------ #

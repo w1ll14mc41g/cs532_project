@@ -104,7 +104,7 @@ class ThroughputTracker:
         self._counts.append(count)
         
         # Remove old entries outside window
-        while self._timestamps and self._timestamps[0] < current_time - self.window_seconds:
+        while self._timestamps and self._timestamps[0] < current_time - self.window_sec:
             self._timestamps.popleft()
             self._counts.popleft()
     
@@ -281,7 +281,7 @@ class MLflowLogger:
         mlflow.log_params({
             "eviction_policy": self.config.eviction_policy,
             "buffer_size": self.config.buffer_size,
-            "train_interval_ms": self.config.train_interval_ms,
+            "training_interval_ms": self.config.training_interval_ms,
             "tokens_per_window": self.config.tokens_per_window,
             "window_size": self.config.window_size,
             "max_records": self.config.max_records,
@@ -464,7 +464,7 @@ class MetricsSink:
         self.config = config
         self.mlflow_logger = mlflow_logger
         self.latency_tracker = LatencyTracker(window_size=1000)
-        self.throughput_tracker = ThroughputTracker(window_seconds=10.0)
+        self.throughput_tracker = ThroughputTracker(window_sec=10.0)
         self.performance_tracker = ModelPerformanceTracker()
         self.prediction_count = 0
         self.last_log_time = time.time()
