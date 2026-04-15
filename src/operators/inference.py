@@ -35,7 +35,7 @@ import time
 from typing import Iterable, Optional, List
 
 import numpy as np
-from pyflink.datastream import KeyedBroadcastProcessFunction, RuntimeContext
+from pyflink.datastream import KeyedBroadcastProcessFunction, RuntimeContext, OutputTag
 from pyflink.datastream.state import (
     ValueStateDescriptor,
     MapStateDescriptor,

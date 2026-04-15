@@ -21,18 +21,11 @@ All records in this pipeline use this type so that numpy arrays survive the
 serialisation boundary.
 """
 
-import sklearn
-from modAL.uncertainty import classifier_uncertainty
-import numpy as np
-import scipy as sp
-import threading
-import time
-#import pyflink as flink
-from pyflink.datastream import KeyedProcessFunction
-from pyflink.datastream import StreamExecutionEnvironment, OutputTag, ProcessFunction, FlatMapFunction, RuntimeContext
+from pyflink.datastream import StreamExecutionEnvironment, KeyedProcessFunction, RuntimeContext
 from pyflink.datastream.state import ValueStateDescriptor
 from pyflink.common.typeinfo import Types
-from src.config import StreamMLConfig as config
+from src.config import StreamMLConfig
+from src.data.mnist_stream import LabeledSample
 
 class LabelBudget(KeyedProcessFunction):
 
@@ -48,12 +41,9 @@ class LabelBudget(KeyedProcessFunction):
         labeled_descriptor = ValueStateDescriptor("Number of items sent to the labeler", Types.INT())
         self.labeled_counter = runtime_context.get_state(labeled_descriptor)
     
-    def process_element(self, value, ctx):
+    def process_element(self, value: LabeledSample, config: StreamMLConfig, ctx):
         
-        # Creating this variable here for testing/placeholder purposes. We should put this in config or define a way to calculate uncertainty threshold over sliding window
-        # should this be min?
-        
-        uncertainty_threshold = 0.5
+        uncertainty_threshold = config.uncertainty_threshold
         
         # gets the current value of the counter
         current_win_count = self.window_counter.value()
@@ -78,8 +68,6 @@ class LabelBudget(KeyedProcessFunction):
         # (for example, with window_size 1, if the number remaining in the window is 9 after adding the first item, it will see 10-9 <= 1 and add it)
         if current_unc > uncertainty_threshold and current_num_labeled < config.tokens_per_window:
             self.labeled_counter.update(current_num_labeled + 1)
-            print("EMITTING:")
-            print(new_win_count, current_num_labeled+1, current_unc)
             yield value
         else:
             print(new_win_count, current_num_labeled, current_unc)
@@ -87,8 +75,9 @@ class LabelBudget(KeyedProcessFunction):
         if new_win_count <= 0:
             self.window_counter.clear()
             self.labeled_counter.clear()
-
-# a special case version of the LabelBudget function used for when we have a key enforcing some form of ordering - we will likely need to do this on a per-window basis
+# a special case version of the LabelBudget function used for when we have a key included with input in format (key, LabeledSample) 
+# enforcing some form of ordering Currently unused, but including in case we need it
+"""
 class LabelBudgetOnKeyValuePair(KeyedProcessFunction):
 
     def __init__(self):
@@ -141,8 +130,8 @@ class LabelBudgetOnKeyValuePair(KeyedProcessFunction):
         if new_win_count <= 0:
             self.window_counter.clear()
             self.labeled_counter.clear()
-
-# example use within the stream(s)
+"""
+# example use within the stream(s) -- outdated, leaving as reference for structure.
 def run_example_stream_inference():
     
     # setting up the DataStream. This will be a stream of uncertainty values/arrays sent to the label budget manager for potentially being forwarded to the labeler.
