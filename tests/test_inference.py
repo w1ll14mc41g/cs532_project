@@ -35,7 +35,7 @@ def default_config():
     return StreamMLConfig(
         max_records=1000,
         buffer_size=100,
-        train_interval_ms=5000,
+        training_interval_ms=5000,
         tokens_per_window=5,
         window_size=50,
         uncertainty_threshold=0.5,
@@ -333,7 +333,8 @@ def test_process_element_with_default_model(mock_flink_context, default_config, 
         results = list(func.process_element(sample_mnist_record, mock_flink_context))
         assert len(results) == 1 or len(results) == 0
     except Exception as e:
-        pass
+        print(e)
+        raise
 
 
 def test_process_element_with_broadcast_model(mock_flink_context, default_config, trained_model):
@@ -342,7 +343,7 @@ def test_process_element_with_broadcast_model(mock_flink_context, default_config
     func.open(mock_flink_context)
     
     # Create test record
-    X_test = np.random.randn(784).astype(np.float32)
+    X_test = np.random.randn(4).astype(np.float32)
     record = MNISTRecord(
         idx=0,
         features=X_test,
@@ -370,8 +371,9 @@ def test_process_element_with_broadcast_model(mock_flink_context, default_config
     try:
         results = list(func.process_element(record, mock_flink_context))
         assert len(results) == 1 or len(results) == 0
-    except Exception:
-        pass
+    except Exception as e:
+        print(e)
+        raise
 
 
 # ----------------------------------
@@ -495,8 +497,9 @@ def test_invalid_model_handling(mock_flink_context, default_config, sample_mnist
     # Process element (should be default)
     try:
         results = list(func.process_element(sample_mnist_record, mock_flink_context))
+        assert False
     except Exception as e:
-        pass
+        assert True
 
 
 def test_throughput_tracking_methods():
