@@ -66,23 +66,15 @@ class LabelBudget(KeyedProcessFunction):
         new_win_count = current_win_count - 1
         self.window_counter.update(new_win_count)
 
-        if hasattr(value, 'uncertainty'):
-            current_unc = value.uncertainty
+        if hasattr(value, 'uncertainty_score'):
+            current_unc = value.uncertainty_score
         else:
-            
+            # If the data is formatted as a tuple, the uncertainty will be at index 3
             current_unc = value[3] 
         # -------------------------------
 
-        
-        if current_unc > uncertainty_threshold and current_num_labeled < config.tokens_per_window:
-            self.labeled_counter.update(current_num_labeled + 1)
-            yield value
-
-        if new_win_count <= 0:
-            self.window_counter.clear()
-            self.labeled_counter.clear()
         # for the first tokens_per_window elements in the window that meet the uncertainty requirement, emit them, otherwise do nothing
-        # (for example, with window_size 1, if the number remaining in the window is 9 after adding the first item, it will see 10-9 <= 1 and add it)
+        # (for example, with window_size 10 and 1 token per window, the number remaining in the window is 9 after adding the first item, it will see 10-9 <= 1 and add it)
         if current_unc > uncertainty_threshold and current_num_labeled < config.tokens_per_window:
             self.labeled_counter.update(current_num_labeled + 1)
             yield value
