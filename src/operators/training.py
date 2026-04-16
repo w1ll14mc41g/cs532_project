@@ -15,7 +15,7 @@ import time
 
 class TrainingFunction(KeyedBroadcastProcessFunction):
 
-    def __init__(self, buffer_size=50, timer_interval_ms=1000, eviction_policy="fifo"):
+    def __init__(self, buffer_size=50, timer_interval_ms=3000, eviction_policy="fifo"):
         self.max_buffer_size = buffer_size
         self.timer_interval = timer_interval_ms
         self.eviction_policy = eviction_policy

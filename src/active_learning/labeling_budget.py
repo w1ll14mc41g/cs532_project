@@ -114,7 +114,6 @@ class LabelBudgetOnKeyValuePair(KeyedProcessFunction):
         if hasattr(value[1], 'uncertainty_score'):
             current_unc = value[1].uncertainty_score
         else:
-            # Eğer veri Tuple geliyorsa uncertainty 3. indeksteydi
             current_unc = value[1][3] 
         
         # -------------------------------
