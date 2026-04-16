@@ -23,6 +23,7 @@ from pyflink.datastream.state import (
 )
 from pyflink.common.typeinfo import Types
 from sklearn.linear_model import SGDClassifier
+from modAL.uncertainty import classifier_uncertainty
 
 from src.config import StreamMLConfig
 from src.data.mnist_stream import (
@@ -289,9 +290,14 @@ class InferenceLabelingFunction(KeyedBroadcastProcessFunction):
             Uncertainty score in [0, 1] where higher = more uncertain
         """
         try:
-            if hasattr(model, 'predict_proba') and model.predict_proba is not None:
-                probs = model.predict_proba(features)[0]
-                uncertainty = 1.0 - np.max(probs)
+            if hasattr(model, 'predict_proba'):
+                # manual implementation - functions the same as ModAL
+                #probabilities = model.predict_proba(features)[0]
+                #uncertainty = 1.0 - np.max(probabilities)
+
+                # implementation with ModAL - still requires 'predict_proba'
+                uncertainty = classifier_uncertainty(model, features)
+
             else:
                 # Fall back to decision function
                 decision = model.decision_function(features)[0]
