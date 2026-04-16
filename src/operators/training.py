@@ -6,6 +6,7 @@ from pyflink.datastream.state import (
     ValueStateDescriptor,
     MapStateDescriptor
 )
+from src.data.mnist_stream import ModelUpdate
 from src.eviction.fifo import FIFOEviction
 from src.eviction.reservoir import ReservoirEviction
 import numpy as np
@@ -21,7 +22,7 @@ class TrainingFunction(KeyedBroadcastProcessFunction):
         self.eviction_policy = eviction_policy
 
     def open(self, runtime_context):
-        # Eviction stratejisini burada belirlemek daha güvenlidir
+        
         if self.eviction_policy == "fifo":
             self.eviction = FIFOEviction()
         else:
@@ -49,7 +50,7 @@ class TrainingFunction(KeyedBroadcastProcessFunction):
         )
 
     def process_element(self, value, ctx):
-        # Bu printi görüyorsan akış buraya ulaşıyor demektir
+        
         print("[DEBUG] process_element fired", flush=True)
         
         current = self.buffer_state.get()
@@ -65,7 +66,7 @@ class TrainingFunction(KeyedBroadcastProcessFunction):
             self.timer_state.update(trigger_time)
 
         
-        time.sleep(2) # Her veri geldiğinde sistemi 2 saniye zorla beklet
+        
     
     def process_broadcast_element(self, value, ctx):
         broadcast_state = ctx.get_broadcast_state(self.weights_desc)
@@ -85,6 +86,12 @@ class TrainingFunction(KeyedBroadcastProcessFunction):
             self._register_next_timer(ctx)
             return
 
+        deserialized_buffer = [
+            pickle.loads(d) if isinstance(d, (bytes, bytearray)) else d
+            for d in buffer
+        ]
+        X = np.array([d.features for d in deserialized_buffer])
+        y = np.array([d.true_label for d in deserialized_buffer])
         serialized_model = self.model_state.value()
         if serialized_model is None:
             model = SGDClassifier()
@@ -93,9 +100,6 @@ class TrainingFunction(KeyedBroadcastProcessFunction):
             model = pickle.loads(serialized_model)
             step = self.step_state.value() or 0
 
-        X = np.array([d.features for d in buffer])
-        y = np.array([d.label for d in buffer])
-
         try:
             if step == 0:
                 model.partial_fit(X, y, classes=np.arange(10))
@@ -103,29 +107,31 @@ class TrainingFunction(KeyedBroadcastProcessFunction):
                 model.partial_fit(X, y)
 
             self.model_state.update(pickle.dumps(model))
-            self.step_state.update(step + len(buffer))
+            step = step + len(X)
             
-            print(f"[Training] Step {step} -> trained on {len(buffer)} samples", flush=True)
+            print(f"[Training] Step {step} -> trained on {len(X)} samples", flush=True)
 
-            # Timer içinde broadcast_state.get() bazen kısıtlıdır, try-except içinde tutalım
+            
             try:
                 broadcast_state = ctx.get_broadcast_state(self.weights_desc)
                 latest_weights = broadcast_state.get("latest")
                 if latest_weights:
                     print(f"[Training] Using broadcast weights v{latest_weights.version}", flush=True)
-            except:
-                pass
+            except Exception as e:
+                print(f"[Broadcast ERROR] {e}", flush=True)
 
             self.buffer_state.clear()
 
-            yield {
-            "step": step + len(buffer),
-            "buffer_size": len(buffer),
-            "status": "success"
-            }
+            yield ModelUpdate(
+                model_bytes=pickle.dumps(model),
+                step=step,
+                accuracy=0.0,
+                timestamp_ms=time.time() * 1000
+            )
 
         except Exception as e:
             print(f"[Training ERROR] {e}", flush=True)
+            raise
 
         self.timer_state.clear()
         self._register_next_timer(ctx)
