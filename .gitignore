@@ -9,4 +9,5 @@ dump/*
 *.egg-info/
 dist/
 build/
+.env<large-file>
 .env
