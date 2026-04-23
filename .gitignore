@@ -1,5 +1,12 @@
+env/
 .vscode/*
 __pycache__/
 **/__pycache__/
 dump/*
 *.pyc
+*.pyo
+.DS_Store
+*.egg-info/
+dist/
+build/
+.env
