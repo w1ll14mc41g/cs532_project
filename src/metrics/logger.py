@@ -25,7 +25,6 @@ This allows tracking model improvement over time, especially across concept drif
 from __future__ import annotations
 
 import time
-import resource
 import pickle
 from typing import Dict, List, Optional, Any, Tuple
 from dataclasses import dataclass, field
@@ -38,6 +37,11 @@ from sklearn.metrics import accuracy_score, precision_recall_fscore_support, con
 
 from src.config import StreamMLConfig
 from src.data.mnist_stream import InferencePrediction, ModelUpdate
+try:
+    import resource
+    _HAS_RESOURCE = True
+except ImportError:
+    _HAS_RESOURCE = False
 
 
 # Metric collectors
@@ -421,14 +425,25 @@ class MLflowLogger:
                 plt.close()
     
     def log_memory_usage(self, step: int) -> None:
-        """Log current memory usage."""
         try:
-            usage = resource.getrusage(resource.RUSAGE_SELF)
-            memory_mb = usage.ru_maxrss / 1024.0
+            if _HAS_RESOURCE:
+                memory_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+            else:
+                import psutil, os
+                memory_mb = psutil.Process(os.getpid()).memory_info().rss / (1024.0 * 1024.0)
             mlflow.log_metric("memory_mb", memory_mb, step=step)
-        except:
+        except Exception:
             pass
-    
+    def _get_memory_usage(self) -> float:
+        try:
+            if _HAS_RESOURCE:
+                return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+            else:
+                import psutil, os
+                return psutil.Process(os.getpid()).memory_info().rss / (1024.0 * 1024.0)
+        except Exception:
+            return 0.0
+ 
     def end_run(self) -> None:
         """End the current MLflow run."""
         mlflow.end_run()
@@ -536,9 +551,12 @@ class MetricsSink:
     def _get_memory_usage(self) -> float:
         """Get current memory usage in MB"""
         try:
-            usage = resource.getrusage(resource.RUSAGE_SELF)
-            return usage.ru_maxrss / 1024.0
-        except:
+            if _HAS_RESOURCE:
+                return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+            else:
+                import psutil, os
+                return psutil.Process(os.getpid()).memory_info().rss / (1024.0 * 1024.0)
+        except Exception:
             return 0.0
     
     def close(self):
@@ -636,9 +654,12 @@ def get_memory_usage_mb() -> float:
         Memory usage in MB
     """
     try:
-        usage = resource.getrusage(resource.RUSAGE_SELF)
-        return usage.ru_maxrss / 1024.0
-    except:
+        if _HAS_RESOURCE:
+            return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+        else:
+            import psutil, os
+            return psutil.Process(os.getpid()).memory_info().rss / (1024.0 * 1024.0)
+    except Exception:
         return 0.0
 
 

@@ -78,7 +78,7 @@ stream-ml/
 │   │   ├── fifo.py                  # FIFO eviction
 │   │   └── reservoir.py             # Reservoir sampling eviction
 │   ├── metrics/
-│   │   └── logging.py               # MLflow metric helpers
+│   │   └── logger.py               # MLflow metric helpers
 │   └── pipeline.py                  # Main Flink job assembly
 ├── experiments/
 │   ├── ablation_config.py           # Ablation sweep configurations
@@ -119,6 +119,13 @@ source .venv/bin/activate
 pip install 'setuptools==68.2.2'
 pip install 'apache-beam>=2.54.0,<=2.61.0' --no-build-isolation --prefer-binary
 pip install -r requirements.txt
+```
+
+If Error:
+
+```bash
+pip install setuptools==69.5.1 wheel
+pip install --no-build-isolation -r requirements.txt
 ```
 
 ### Option B — miniforge / conda (recommended on Apple Silicon)
@@ -227,12 +234,12 @@ Tests do NOT require a running Flink cluster or a network connection. The MNIST-
 
 ## Delegation of work
 
-| Student             | Ownership                                                                                                                                                                |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Nibedita Biswal** | `src/data/mnist_stream.py`, `src/operators/source.py` – Flink source operator, MNIST stream simulation, concept drift scheduling via numpy                               |
-| **William Cai**     | `src/operators/inference.py` (inference path), `src/metrics/logging.py` – SGDClassifier.predict() integration, output sink, MLflow latency logging                       |
-| **Skye Iley**       | `src/active_learning/labeling_budget.py`, `src/operators/inference.py` (labeling path) – modAL UncertaintySampler, ValueState token bucket, side output labeling pipeline   |
-| **Batuhan Guner**   | `src/operators/training.py`, `src/eviction/` – KeyedProcessFunction, ListState replay buffer, ProcessingTimeTimer, BroadcastStream weight update, both eviction policies |
+| Student             | Ownership                                                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Nibedita Biswal** | `src/data/mnist_stream.py`, `src/operators/source.py` – Flink source operator, MNIST stream simulation, concept drift scheduling via numpy                                |
+| **William Cai**     | `src/operators/inference.py` (inference path), `src/metrics/logger.py` – SGDClassifier.predict() integration, output sink, MLflow latency logging                         |
+| **Skye Iley**       | `src/active_learning/labeling_budget.py`, `src/operators/inference.py` (labeling path) – modAL UncertaintySampler, ValueState token bucket, side output labeling pipeline |
+| **Batuhan Guner**   | `src/operators/training.py`, `src/eviction/` – KeyedProcessFunction, ListState replay buffer, ProcessingTimeTimer, BroadcastStream weight update, both eviction policies  |
 
 ---
 
