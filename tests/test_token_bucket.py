@@ -162,7 +162,7 @@ def test_label_budget_emits_when_uncertain():
     from src.active_learning.labeling_budget import LabelBudget
     cfg = StreamMLConfig(tokens_per_window=1, window_size=5,
                          uncertainty_threshold=0.5)
-    lb = LabelBudget()  # noqa: F841 – fails today; xfailed
+    lb = LabelBudget(cfg)  # noqa: F841 – fails today; xfailed
     lb.open(_MockRuntimeContext())
 
     sample = _make_labeled_sample(uncertainty=0.9)
@@ -181,7 +181,7 @@ def test_label_budget_drops_when_certain():
     from src.active_learning.labeling_budget import LabelBudget
     cfg = StreamMLConfig(tokens_per_window=1, window_size=5,
                          uncertainty_threshold=0.5)
-    lb = LabelBudget()
+    lb = LabelBudget(cfg)
     lb.open(_MockRuntimeContext())
 
     sample = _make_labeled_sample(uncertainty=0.1)
@@ -198,7 +198,7 @@ def test_label_budget_respects_token_limit_within_window():
     from src.active_learning.labeling_budget import LabelBudget
     cfg = StreamMLConfig(tokens_per_window=1, window_size=5,
                          uncertainty_threshold=0.5)
-    lb = LabelBudget()
+    lb = LabelBudget(cfg)
     lb.open(_MockRuntimeContext())
 
     # 3 uncertain samples in a single 5-arrival window → only 1 may be emitted.
