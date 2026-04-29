@@ -11,3 +11,4 @@ dist/
 build/
 .env<large-file>
 .env
+mnist_cache/
