@@ -40,6 +40,7 @@ from src.config import StreamMLConfig
 from src.data.mnist_stream import InferencePrediction, ModelUpdate
 
 
+
 # Metric collectors
 @dataclass
 class LatencyTracker:
@@ -421,14 +422,25 @@ class MLflowLogger:
                 plt.close()
     
     def log_memory_usage(self, step: int) -> None:
-        """Log current memory usage."""
         try:
-            usage = resource.getrusage(resource.RUSAGE_SELF)
-            memory_mb = usage.ru_maxrss / 1024.0
+            if _HAS_RESOURCE:
+                memory_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+            else:
+                import psutil, os
+                memory_mb = psutil.Process(os.getpid()).memory_info().rss / (1024.0 * 1024.0)
             mlflow.log_metric("memory_mb", memory_mb, step=step)
-        except:
+        except Exception:
             pass
-    
+    pythondef _get_memory_usage(self) -> float:
+        try:
+            if _HAS_RESOURCE:
+                return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+            else:
+                import psutil, os
+                return psutil.Process(os.getpid()).memory_info().rss / (1024.0 * 1024.0)
+        except Exception:
+            return 0.0
+ 
     def end_run(self) -> None:
         """End the current MLflow run."""
         mlflow.end_run()
