@@ -12,7 +12,7 @@ import numpy as np
 
 import src.config as config
 from src.lib.incrementingKey import CreateIncrementalKey
-from src.active_learning.labeling_budget import LabelBudget, LabelBudgetOnKeyValuePair
+from src.active_learning.labeling_budget import LabelBudget
 from pyflink.common import Configuration
 from pyflink.datastream import StreamExecutionEnvironment, CheckpointingMode, CheckpointConfig
 from src.data.mnist_stream import LabeledSample
@@ -30,6 +30,10 @@ def LABELED_SAMPLE():
     return Types.ROW([Types.PRIMITIVE_ARRAY(Types.DOUBLE()),Types.INT(),Types.INT(),Types.DOUBLE(), Types.DOUBLE])
 
 @pytest.fixture
+def CONFIG(): 
+    return config.StreamMLConfig()
+
+@pytest.fixture
 def sample_uncertain():
     return LabeledSample(np.array([1,2,3,4,5]), 1, -1, 0.7, 0.0)
 
@@ -45,7 +49,8 @@ def sample_certain():
 def sample_half():
     return LabeledSample(np.array([1,2,3,4,5]), 1, -1, 0.5, 0.0)
 
-@pytest.fixture(scope = "module", autouse = True)
+
+@pytest.fixture(scope = "function", autouse = True)
 def env():
     config_settings = Configuration()
     config_settings.set_string("python.execution-mode", "thread")
@@ -120,7 +125,7 @@ def test_stream_output(env, sample_uncertain, LABELED_SAMPLE, capsys):
     #input_stream.key_by(lambda x: x).process(LabelBudget(), type_info=LABELED_SAMPLE).print()
     input_stream = env.from_collection([sample_uncertain])
     count = 0
-    output_stream = input_stream.key_by(lambda x: x).process(LabelBudget())
+    output_stream = input_stream.key_by(lambda x: x).process(LabelBudget(config=CONFIG))
     with output_stream.execute_and_collect("test name") as output:
         resultDict = getNextResultDict(output)
         expectedDict = asdict(LabeledSample(features=np.array([1, 2, 3, 4, 5]), true_label=1, arrival_idx=-1, uncertainty_score=0.7, source_time_ms=0.0))
@@ -133,7 +138,7 @@ def test_stream_output(env, sample_uncertain, LABELED_SAMPLE, capsys):
 # tests the stream does not pass through a single certain (above the uncertainty threshold) sample
 def test_blocks_single_certain(env, sample_certain, LABELED_SAMPLE, capsys):
     input_certain = env.from_collection([sample_certain])
-    output_stream = input_certain.key_by(lambda x: x).process(LabelBudget())
+    output_stream = input_certain.key_by(lambda x: x).process(LabelBudget(config=CONFIG))
     with output_stream.execute_and_collect("test name") as output:
         with pytest.raises(StopIteration):
             output.next()
@@ -142,7 +147,7 @@ def test_blocks_single_certain(env, sample_certain, LABELED_SAMPLE, capsys):
 # tests the stream does not pass through any certain samples if the stream contains multiple
 def test_blocks_multiple_certain(env, sample_certain, LABELED_SAMPLE, capsys):
     input_mult_certain = env.from_collection([sample_certain, LabeledSample(np.array([0,0,0,4.5,5.3]), 3, -1, 0.2, 0.0), LabeledSample(np.array([-2.3, 79, 100005, 33.2, 99999999.0001]), 7, -1, 0.25, 0.0)])
-    output_stream = input_mult_certain.key_by(lambda x: x).process(LabelBudget())
+    output_stream = input_mult_certain.key_by(lambda x: x).process(LabelBudget(config=CONFIG))
     with output_stream.execute_and_collect("test name") as output:
         with pytest.raises(StopIteration):
             output.next()
@@ -153,7 +158,7 @@ def test_filters_by_uncertainty(env, sample_uncertain, sample_certain, LABELED_S
         [sample_certain, sample_certain, sample_uncertain, sample_certain, sample_certain, 
          sample_certain, sample_certain, sample_certain, sample_certain, sample_certain]
         )
-    output_stream = input_mixed.key_by(lambda x: x).process(LabelBudget())
+    output_stream = input_mixed.key_by(lambda x: x).process(LabelBudget(config=CONFIG))
     with output_stream.execute_and_collect("test name") as output:
         resultDict = getNextResultDict(output)
         expectedDict = asdict(LabeledSample(features=np.array([1, 2, 3, 4, 5]), true_label=1, arrival_idx=-1, uncertainty_score=0.7, source_time_ms=0.0))
@@ -171,7 +176,7 @@ def test_filter_mult_windows(env, sample_uncertain, sample_certain, LABELED_SAMP
          sample_certain, sample_certain, sample_certain, sample_certain, sample_certain,
          sample_certain, sample_certain, sample_certain, sample_certain, sample_uncertain] 
         ).uid("input_stream")
-    output_stream = input_mixed_2_windows.key_by(lambda x: 0).process(LabelBudget()).uid("output_stream")
+    output_stream = input_mixed_2_windows.key_by(lambda x: 0).process(LabelBudget(config=CONFIG)).uid("output_stream")
     with output_stream.execute_and_collect("test name") as output:
         resultDict = getNextResultDict(output)
         expectedDict = asdict(LabeledSample(features=np.array([1, 2, 3, 4, 5]), true_label=1, arrival_idx=-1, uncertainty_score=0.7, source_time_ms=0.0))
@@ -188,7 +193,7 @@ def test_budget(env, sample_uncertain, LABELED_SAMPLE, capsys):
         [sample_uncertain,sample_uncertain,sample_uncertain,sample_uncertain,sample_uncertain,
          sample_uncertain,sample_uncertain,sample_uncertain,sample_uncertain,sample_uncertain]
         )
-    output_stream = input_stream.key_by(lambda x: x).process(LabelBudget())
+    output_stream = input_stream.key_by(lambda x: x).process(LabelBudget(config=CONFIG))
     with output_stream.execute_and_collect("test name") as output:
         resultDict = getNextResultDict(output)
         expectedDict = asdict(LabeledSample(features=np.array([1, 2, 3, 4, 5]), true_label=1, arrival_idx=-1, uncertainty_score=0.7, source_time_ms=0.0))
@@ -207,7 +212,7 @@ def test_budget_mult_windows(env, sample_uncertain, LABELED_SAMPLE, capsys):
          sample_uncertain,sample_uncertain,sample_uncertain,sample_uncertain,sample_uncertain,
          sample_uncertain,sample_uncertain,sample_uncertain,sample_uncertain,sample_uncertain]
         )
-    output_stream = input_stream.key_by(lambda x: x).process(LabelBudget())
+    output_stream = input_stream.key_by(lambda x: x).process(LabelBudget(config=CONFIG))
     with output_stream.execute_and_collect("test name") as output:
         resultDict = getNextResultDict(output)
         expectedDict = asdict(LabeledSample(features=np.array([1, 2, 3, 4, 5]), true_label=1, arrival_idx=-1, uncertainty_score=0.7, source_time_ms=0.0))
@@ -223,7 +228,7 @@ def test_budget_mult_windows(env, sample_uncertain, LABELED_SAMPLE, capsys):
 # tests the stream does not allow values with uncertainty equal to the uncertainty threshold to pass through
 def test_threshold_edge_behavior(env, sample_half, LABELED_SAMPLE, capsys):
     input_stream = env.from_collection([sample_half])
-    output_stream = input_stream.key_by(lambda x: x).process(LabelBudget())
+    output_stream = input_stream.key_by(lambda x: x).process(LabelBudget(config=CONFIG))
     with output_stream.execute_and_collect("test name") as output:
         with pytest.raises(StopIteration):
             output.next()
@@ -238,7 +243,7 @@ def test_e2e(env, sample_uncertain, sample_uncertain_2, sample_half, sample_cert
          sample_certain, sample_half, sample_certain, sample_certain, sample_certain, 
          sample_certain, sample_certain, sample_uncertain_2, sample_half, sample_uncertain]
         )
-    output_stream = input_stream.key_by(lambda x: 0).process(LabelBudget())
+    output_stream = input_stream.key_by(lambda x: 0).process(LabelBudget(config=CONFIG))
     output_stream.print()
     result = list(output_stream.execute_and_collect())
     print(result)

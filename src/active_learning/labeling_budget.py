@@ -6,19 +6,17 @@ Responsibility: modAL UncertaintySampler integration
 
 Design
 ------
-(example from previous one -- update when done)
-For local MiniCluster testing ``from_collection()`` is sufficient and no
-explicit sleep is needed (the downstream operators become the bottleneck).
-``MNISTSourceFunction`` is used when ``config.emission_rate_ms > 0`` and the
-team wants to control ingestion throughput explicitly.
+LabelBudget is implemented as a KeyedProcessFunction. This function will be called on a KeyedStream of LabeledSample objects.
+It filters out LabeledSamples that do not meet the uncertainty threshold, as well as those that exceed the labeling budget for
+the stream, and passes along those that do meet those criteria, which will be read by the learning system.
 
 Type information
 ----------------
-(example from source.py -- update when done)
-PyFlink's Python DataStream API serialises Python objects via Pickle when
-using ``Types.PICKLED_BYTE_ARRAY()`` (the default for custom Python objects).
-All records in this pipeline use this type so that numpy arrays survive the
-serialisation boundary.
+The LabelBudget constructor takes a StreamMLConfig object that allows the function to view configuration hyperparameters
+that are relevant to the label budget.
+This function will be called on a stream of LabeledSample objects, which may be Pickled or stored as a PyFlink-specific data type, 
+but PyFlink will automatically unpickle/convert those when process_element is called.
+The counters for the number labeled and window counter are regular python ints.
 """
 
 from pyflink.datastream import StreamExecutionEnvironment, KeyedProcessFunction, RuntimeContext
@@ -29,10 +27,11 @@ from src.data.mnist_stream import LabeledSample
 
 class LabelBudget(KeyedProcessFunction):
 
-    def __init__(self):
+    def __init__(self, config: StreamMLConfig):
         # this is a ValueState counting the number of items left within the window
         self.window_counter = None
-        self.num_sent = None
+        self.labeled_counter = None
+        self.config = config
 
     def open(self, runtime_context: RuntimeContext):
         # sets up the ValueStates
@@ -41,14 +40,14 @@ class LabelBudget(KeyedProcessFunction):
         labeled_descriptor = ValueStateDescriptor("Number of items sent to the labeler", Types.INT())
         self.labeled_counter = runtime_context.get_state(labeled_descriptor)
     
-    def process_element(self, value: LabeledSample, config: StreamMLConfig, ctx):
+    def process_element(self, value: LabeledSample, ctx):
         
-        uncertainty_threshold = config.uncertainty_threshold
+        uncertainty_threshold = self.config.uncertainty_threshold
         
         # gets the current value of the counter
         current_win_count = self.window_counter.value()
         if current_win_count is None:
-            current_win_count = config.window_size
+            current_win_count = self.config.window_size
         current_num_labeled = self.labeled_counter.value()
         if current_num_labeled is None:
             current_num_labeled = 0
@@ -65,7 +64,7 @@ class LabelBudget(KeyedProcessFunction):
         # -------------------------------
         # for the first tokens_per_window elements in the window that meet the uncertainty requirement, emit them, otherwise do nothing
         # (for example, with window_size 1, if the number remaining in the window is 9 after adding the first item, it will see 10-9 <= 1 and add it)
-        if current_unc > uncertainty_threshold and current_num_labeled < config.tokens_per_window:
+        if current_unc > uncertainty_threshold and current_num_labeled < self.config.tokens_per_window:
             self.labeled_counter.update(current_num_labeled + 1)
             yield value
         else:
