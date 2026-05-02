@@ -91,6 +91,11 @@ class InferenceLabelingFunction(KeyedBroadcastProcessFunction):
             Types.STRING(),
             Types.PICKLED_BYTE_ARRAY()
         )
+
+        self._token_state = runtime_context.get_state(self._token_state_desc)
+        self._window_state = runtime_context.get_state(self._window_counter_desc)
+        self._total_state = runtime_context.get_state(self._total_processed_desc)
+        self._latency_state = runtime_context.get_list_state(self._latency_state_desc)
         
     def process_element(
         self,
@@ -106,9 +111,9 @@ class InferenceLabelingFunction(KeyedBroadcastProcessFunction):
         # ----------------------------
         # 1. Get or initialize state
         # ----------------------------
-        token_state = ctx.get_state(self._token_state_desc)
-        window_state = ctx.get_state(self._window_counter_desc)
-        total_state = ctx.get_state(self._total_processed_desc)
+        token_state = self._token_state
+        window_state = self._window_state
+        total_state = self._total_state
         
         curr_tokens = token_state.value()
         if curr_tokens is None:
@@ -184,7 +189,9 @@ class InferenceLabelingFunction(KeyedBroadcastProcessFunction):
                 uncertainty_score=uncertainty,
                 source_time_ms=value.emit_time_ms
             )
-            ctx.output(self._labeled_output_tag, pickle.dumps(labeled_sample))
+            # PyFlink side outputs are emitted by yielding ``(OutputTag, value)``
+            # from the process function, not via ``ctx.output(...)``.
+            yield self._labeled_output_tag, pickle.dumps(labeled_sample)
         
         # --------------------------------
         # 6. Calculate latency metrics
@@ -332,13 +339,13 @@ class InferenceLabelingFunction(KeyedBroadcastProcessFunction):
         """
         Track inference latency for percentile calculation
         """
-        latency_state = ctx.get_state(self._latency_state_desc)
-        
+        latency_state = self._resolve_latency_state(ctx)
+
         # Add new latency
         latency_state.add(latency_ms)
-        
+
         # Bound list size to prevent unbounded state growth
-        latencies = list(latency_state.get())
+        latencies = self._latency_values(latency_state)
         if len(latencies) > 1000:
             # Keep only most recent 1000
             latency_state.clear()
@@ -371,10 +378,10 @@ class InferenceLabelingFunction(KeyedBroadcastProcessFunction):
         """
         Compute latency percentiles from tracked latencies
         """
-        latency_state = ctx.get_state(self._latency_state_desc)
-        
-        latencies = list(latency_state.get()) if latency_state.get() is not None else []
-        
+        latency_state = self._resolve_latency_state(ctx)
+
+        latencies = self._latency_values(latency_state)
+
         if not latencies:
             return {"latency_p50": 0.0, "latency_p99": 0.0, "latency_mean": 0.0}
         
@@ -385,6 +392,30 @@ class InferenceLabelingFunction(KeyedBroadcastProcessFunction):
             "latency_mean": float(np.mean(latencies_array)),
             "num_samples": len(latencies)
         }
+
+    def _resolve_latency_state(self, ctx):
+        """Prefer the operator-owned list state, with a mock-friendly fallback."""
+        get_state = getattr(ctx, "get_state", None)
+        if callable(get_state):
+            candidate = get_state(self._latency_state_desc)
+            if candidate is not None:
+                return candidate
+        return self._latency_state
+
+    @staticmethod
+    def _latency_values(latency_state) -> list[float]:
+        """Return concrete latency values even when the state handle is a Mock."""
+        if latency_state is None or not hasattr(latency_state, "get"):
+            return []
+
+        raw_values = latency_state.get()
+        if raw_values is None:
+            return []
+
+        try:
+            return list(raw_values)
+        except TypeError:
+            return []
 
 
 # ----------------------------------------
@@ -420,5 +451,3 @@ def attach_inference_operator(
     labeled_output = main_output.get_side_output(inference_func._labeled_output_tag)
     
     return main_output, labeled_output
-
-

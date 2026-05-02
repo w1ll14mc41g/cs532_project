@@ -376,6 +376,35 @@ def test_process_element_with_broadcast_model(mock_flink_context, default_config
         raise
 
 
+def test_process_element_emits_labeled_side_output(mock_flink_context, sample_mnist_record):
+    """Labeled samples should be emitted as a side-output tuple plus the prediction."""
+    config = StreamMLConfig(
+        tokens_per_window=1,
+        window_size=10,
+        uncertainty_threshold=-1.0,
+        random_seed=42,
+    )
+    func = InferenceLabelingFunction(config)
+    func.open(mock_flink_context)
+
+    results = list(func.process_element(sample_mnist_record, mock_flink_context))
+
+    assert len(results) == 2
+
+    side_output = results[0]
+    assert isinstance(side_output, tuple)
+    assert side_output[0].tag_id == "labeled_samples"
+
+    labeled_sample = pickle.loads(side_output[1])
+    assert isinstance(labeled_sample, LabeledSample)
+    assert labeled_sample.arrival_idx == sample_mnist_record.idx
+    assert labeled_sample.true_label == sample_mnist_record.true_label
+
+    prediction = results[1]
+    assert isinstance(prediction, InferencePrediction)
+    assert prediction.is_labeled is True
+
+
 # ----------------------------------
 # Broadcast Processing Tests
 # ----------------------------------
@@ -571,4 +600,3 @@ def test_window_reset_logic(default_config):
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "--tb=short"])
-

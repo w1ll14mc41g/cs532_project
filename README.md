@@ -156,7 +156,7 @@ python -c "import mlflow; print('MLflow OK')"
 ## Running the pipeline
 
 ```bash
-# Default settings (FIFO eviction, 500-sample buffer, 5 s timer, full MNIST)
+# Default settings (checkpointing disabled for local finite runs)
 python main.py
 
 # Reservoir eviction with a smaller buffer and faster timer
@@ -164,6 +164,9 @@ python main.py --eviction reservoir --buffer-size 250 --timer 3000
 
 # Tight labeling budget: 1 label per 20 arrivals
 python main.py --tokens 1 --window 20
+
+# Re-enable checkpointing explicitly if you want fault-tolerance experiments
+python main.py --checkpoint-interval-ms 10000
 
 # All options
 python main.py --help

@@ -25,6 +25,7 @@ import sys
 
 from src.config import StreamMLConfig
 from src.pipeline import run
+from src.runtime_checks import RuntimeDependencyError, require_java_compatible
 
 
 def parse_args(argv=None) -> argparse.Namespace:
@@ -93,6 +94,13 @@ def parse_args(argv=None) -> argparse.Namespace:
         default=None,
         help="Flink operator parallelism (keep at 1 for local MiniCluster).",
     )
+    parser.add_argument(
+        "--checkpoint-interval-ms",
+        type=int,
+        default=None,
+        dest="checkpoint_interval_ms",
+        help="Flink checkpoint interval in milliseconds (0 disables checkpointing).",
+    )
 
     # ---- Misc ----
     parser.add_argument(
@@ -128,6 +136,8 @@ def build_config(args: argparse.Namespace) -> StreamMLConfig:
         overrides["emission_rate_ms"] = args.emission_rate_ms
     if args.parallelism is not None:
         overrides["parallelism"] = args.parallelism
+    if args.checkpoint_interval_ms is not None:
+        overrides["checkpoint_interval_ms"] = args.checkpoint_interval_ms
     if args.verbose:
         overrides["verbose"] = True
 
@@ -139,12 +149,16 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     config = build_config(args)
 
-    print("[main] Effective configuration:")
-    for key, value in config.as_dict().items():
-        print(f"  {key} = {value}")
-    print()
-
-    run(config, cache_dir=args.cache_dir)
+    try:
+        require_java_compatible()
+        print("[main] Effective configuration:")
+        for key, value in config.as_dict().items():
+            print(f"  {key} = {value}")
+        print()
+        run(config, cache_dir=args.cache_dir)
+    except RuntimeDependencyError as exc:
+        print(f"[main] {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

@@ -19,10 +19,13 @@ from src.data.mnist_stream import LabeledSample
 from pyflink.common.typeinfo import Types
 from dataclasses import asdict
 from pyflink.datastream.state_backend import EmbeddedRocksDBStateBackend
+from src.runtime_checks import configure_pyflink_python, is_java_compatible, java_requirement_message
 
 
 import logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+
+JAVA_SKIP_REASON = java_requirement_message()
 
 #setup code
 @pytest.fixture
@@ -50,9 +53,14 @@ def sample_half():
 
 @pytest.fixture(scope = "module", autouse = True)
 def env():
+    if not is_java_compatible():
+        pytest.skip(JAVA_SKIP_REASON)
     config_settings = Configuration()
-    config_settings.set_string("python.execution-mode", "thread")
+    project_root = str(Path(__file__).resolve().parents[1])
+    python_executable = configure_pyflink_python(config_settings, project_root=project_root)
     environ = StreamExecutionEnvironment.get_execution_environment(config_settings)
+    environ.set_parallelism(1)
+    environ.set_python_executable(python_executable)
     yield environ
     #only runs after all the tests
     environ.close()
@@ -93,7 +101,7 @@ def test_stream_output(env, sample_uncertain, LABELED_SAMPLE, capsys):
     #input_stream.key_by(lambda x: x).process(LabelBudget(), type_info=LABELED_SAMPLE).print()
     input_stream = env.from_collection([sample_uncertain])
     count = 0
-    output_stream = input_stream.key_by(lambda x: x).process(LabelBudget(config=CONFIG))
+    output_stream = input_stream.key_by(lambda _: 0).process(LabelBudget(config=CONFIG))
     with output_stream.execute_and_collect("test name") as output:
         resultDict = getNextResultDict(output)
         expectedDict = asdict(LabeledSample(features=np.array([1, 2, 3, 4, 5]), true_label=1, arrival_idx=-1, uncertainty_score=0.7, source_time_ms=0.0))
@@ -106,7 +114,7 @@ def test_stream_output(env, sample_uncertain, LABELED_SAMPLE, capsys):
 # tests the stream does not pass through a single certain (above the uncertainty threshold) sample
 def test_blocks_single_certain(env, sample_certain, LABELED_SAMPLE, capsys):
     input_certain = env.from_collection([sample_certain])
-    output_stream = input_certain.key_by(lambda x: x).process(LabelBudget(config=CONFIG))
+    output_stream = input_certain.key_by(lambda _: 0).process(LabelBudget(config=CONFIG))
     with output_stream.execute_and_collect("test name") as output:
         with pytest.raises(StopIteration):
             output.next()
@@ -115,7 +123,7 @@ def test_blocks_single_certain(env, sample_certain, LABELED_SAMPLE, capsys):
 # tests the stream does not pass through any certain samples if the stream contains multiple
 def test_blocks_multiple_certain(env, sample_certain, LABELED_SAMPLE, capsys):
     input_mult_certain = env.from_collection([sample_certain, LabeledSample(np.array([0,0,0,4.5,5.3]), 3, -1, 0.2, 0.0), LabeledSample(np.array([-2.3, 79, 100005, 33.2, 99999999.0001]), 7, -1, 0.25, 0.0)])
-    output_stream = input_mult_certain.key_by(lambda x: x).process(LabelBudget(config=CONFIG))
+    output_stream = input_mult_certain.key_by(lambda _: 0).process(LabelBudget(config=CONFIG))
     with output_stream.execute_and_collect("test name") as output:
         with pytest.raises(StopIteration):
             output.next()
@@ -126,7 +134,7 @@ def test_filters_by_uncertainty(env, sample_uncertain, sample_certain, LABELED_S
         [sample_certain, sample_certain, sample_uncertain, sample_certain, sample_certain, 
          sample_certain, sample_certain, sample_certain, sample_certain, sample_certain]
         )
-    output_stream = input_mixed.key_by(lambda x: x).process(LabelBudget(config=CONFIG))
+    output_stream = input_mixed.key_by(lambda _: 0).process(LabelBudget(config=CONFIG))
     with output_stream.execute_and_collect("test name") as output:
         resultDict = getNextResultDict(output)
         expectedDict = asdict(LabeledSample(features=np.array([1, 2, 3, 4, 5]), true_label=1, arrival_idx=-1, uncertainty_score=0.7, source_time_ms=0.0))
@@ -161,7 +169,7 @@ def test_budget(env, sample_uncertain, LABELED_SAMPLE, capsys):
         [sample_uncertain,sample_uncertain,sample_uncertain,sample_uncertain,sample_uncertain,
          sample_uncertain,sample_uncertain,sample_uncertain,sample_uncertain,sample_uncertain]
         )
-    output_stream = input_stream.key_by(lambda x: x).process(LabelBudget(config=CONFIG))
+    output_stream = input_stream.key_by(lambda _: 0).process(LabelBudget(config=CONFIG))
     with output_stream.execute_and_collect("test name") as output:
         resultDict = getNextResultDict(output)
         expectedDict = asdict(LabeledSample(features=np.array([1, 2, 3, 4, 5]), true_label=1, arrival_idx=-1, uncertainty_score=0.7, source_time_ms=0.0))
@@ -180,7 +188,7 @@ def test_budget_mult_windows(env, sample_uncertain, LABELED_SAMPLE, capsys):
          sample_uncertain,sample_uncertain,sample_uncertain,sample_uncertain,sample_uncertain,
          sample_uncertain,sample_uncertain,sample_uncertain,sample_uncertain,sample_uncertain]
         )
-    output_stream = input_stream.key_by(lambda x: x).process(LabelBudget(config=CONFIG))
+    output_stream = input_stream.key_by(lambda _: 0).process(LabelBudget(config=CONFIG))
     with output_stream.execute_and_collect("test name") as output:
         resultDict = getNextResultDict(output)
         expectedDict = asdict(LabeledSample(features=np.array([1, 2, 3, 4, 5]), true_label=1, arrival_idx=-1, uncertainty_score=0.7, source_time_ms=0.0))
@@ -196,7 +204,7 @@ def test_budget_mult_windows(env, sample_uncertain, LABELED_SAMPLE, capsys):
 # tests the stream does not allow values with uncertainty equal to the uncertainty threshold to pass through
 def test_threshold_edge_behavior(env, sample_half, LABELED_SAMPLE, capsys):
     input_stream = env.from_collection([sample_half])
-    output_stream = input_stream.key_by(lambda x: x).process(LabelBudget(config=CONFIG))
+    output_stream = input_stream.key_by(lambda _: 0).process(LabelBudget(config=CONFIG))
     with output_stream.execute_and_collect("test name") as output:
         with pytest.raises(StopIteration):
             output.next()
@@ -221,7 +229,7 @@ def test_e2e(env, sample_uncertain, sample_uncertain_2, sample_half, sample_cert
         for r in results_list:
             dictResult = asdict(r)
             dictResult['features'] = dictResult['features'].tolist()
-            results.append(asdict(r))
+            results.append(dictResult)
         print(results)
         expectedDict1 = asdict(LabeledSample(features=np.array([1, 2, 3, 4, 5]), true_label=1, arrival_idx=-1, uncertainty_score=0.7, source_time_ms=0.0))
         expectedDict1['features'] = expectedDict1['features'].tolist()

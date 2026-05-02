@@ -138,4 +138,4 @@ def run_example_stream_inference():
 
     # this is the code that filters by the labeling budget to be sent to the labeler.
     # (key may not be necessary) Makes sure the stream of uncertainty values follows the labeling budget
-    labeler_input = uncertainty_stream.keyBy(lambda x: x).process(LabelBudget())
+    labeler_input = uncertainty_stream.keyBy(lambda _: 0).process(LabelBudget())

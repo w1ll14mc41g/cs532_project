@@ -19,30 +19,32 @@ Architecture
             KeyedBroadcastProcessFunction                                      │
               • ListState replay buffer + eviction policy                     │
               • ProcessingTimeTimer → partial_fit                             │
-              • output: ModelUpdate ──► (future: model_relay → broadcast) ────┘
+              • output: ModelUpdate ──► model_relay → broadcast ──────────────┘
 
 Cycle-breaking note
 -------------------
 Flink DAGs cannot express true cycles, so the inference operator's broadcast
 input is seeded with a single bootstrap ``ModelUpdate(model_bytes=None, ...)``
 and inference falls back to a locally-initialised SGDClassifier until the
-training operator publishes real weights.  A proper feedback loop (training →
-broadcast → inference) can be added later via a thread-safe relay queue
-(see ``stream-ml-master/src/model_relay.py`` for the reference pattern).
-This is a TODO for Batuhan / team once training.py is finalised.
+training operator publishes real weights. The logical feedback loop is broken
+with a local thread-safe relay queue plus a bounded polling stream that reads
+queued ``ModelUpdate`` objects and re-broadcasts them into the graph.
 """
 
 from __future__ import annotations
 
 import time
+import sys
+from pathlib import Path
 from typing import List, Optional
 
-from pyflink.common import Row
+from pyflink.common import Row, Configuration
 from pyflink.common.typeinfo import Types
 from pyflink.datastream import StreamExecutionEnvironment, OutputTag
-from pyflink.datastream.functions import MapFunction
+from pyflink.datastream.functions import FlatMapFunction, MapFunction
 from pyflink.datastream.state import MapStateDescriptor
 
+import src.model_relay as model_relay
 from src.config import StreamMLConfig
 from src.data.mnist_stream import (
     MNISTRecord,
@@ -52,6 +54,7 @@ from src.data.mnist_stream import (
 from src.operators.source import build_source_stream
 from src.operators.inference import InferenceLabelingFunction
 from src.operators.training import TrainingFunction
+from src.runtime_checks import configure_pyflink_python, require_java_compatible
 
 
 # --------------------------------------------------------------------------- #
@@ -119,6 +122,30 @@ class _BootstrapModelUpdate(MapFunction):
         )
 
 
+class _RelayTick(MapFunction):
+    """Pace relay polling while the job is still live."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._sleep_s = 0.05
+
+    def map(self, value):
+        if not model_relay.is_shutdown():
+            time.sleep(self._sleep_s)
+        return value
+
+
+class _PollModelRelay(FlatMapFunction):
+    """Drain all pending queued updates on each polling tick."""
+
+    def flat_map(self, value):
+        while True:
+            update = model_relay.get(timeout=0.0)
+            if update is None:
+                break
+            yield update
+
+
 class InferenceSink(MapFunction):
     """Stateless sink that tracks running accuracy and throughput.
 
@@ -175,6 +202,8 @@ def build_pipeline(
     -------
     The inference prediction DataStream (useful for integration tests).
     """
+    model_relay.clear()
+
     # ------------------------------------------------------------------ #
     # [0] Load MNIST records                                               #
     # ------------------------------------------------------------------ #
@@ -210,7 +239,21 @@ def build_pipeline(
         env.from_collection([0])
            .map(_BootstrapModelUpdate(), output_type=Types.PICKLED_BYTE_ARRAY())
     )
-    model_broadcast = bootstrap_model_stream.broadcast(MODEL_STATE_DESCRIPTOR)
+
+    relay_poll_window_ms = (
+        max(config.max_records * max(config.emission_rate_ms, 0), 1_000)
+        + (6 * config.training_interval_ms)
+    )
+    relay_tick_count = max(1, (relay_poll_window_ms + 49) // 50)
+
+    relay_model_stream = (
+        env.from_collection(list(range(relay_tick_count)))
+           .map(_RelayTick(), output_type=Types.INT())
+           .flat_map(_PollModelRelay(), output_type=Types.PICKLED_BYTE_ARRAY())
+    )
+
+    model_update_stream = bootstrap_model_stream.union(relay_model_stream)
+    model_broadcast = model_update_stream.broadcast(MODEL_STATE_DESCRIPTOR)
 
     # ------------------------------------------------------------------ #
     # [2] Inference & labeling operator                                    #
@@ -228,8 +271,8 @@ def build_pipeline(
     labeled_stream = inference_result.get_side_output(LABELED_OUTPUT_TAG)
 
     # ------------------------------------------------------------------ #
-    # Training broadcast (seed Row stream – training.py currently reads   #
-    # but does not apply these; wiring it in properly is Batuhan's task). #
+    # Training broadcast (seed Row stream – kept because the current
+    # training operator still subclasses KeyedBroadcastProcessFunction).    #
     # ------------------------------------------------------------------ #
     seed_weights = [Row(version=float(0), coeffs=[0.0])]
     weights_stream = env.from_collection(
@@ -245,6 +288,7 @@ def build_pipeline(
     # [3] Training operator                                                #
     # ------------------------------------------------------------------ #
     training_fn = TrainingFunction(
+        config=config,
         buffer_size=config.buffer_size,
         timer_interval_ms=config.training_interval_ms,
         eviction_policy=config.eviction_policy,
@@ -278,8 +322,13 @@ def run(
     cache_dir: str = "mnist_cache",
 ) -> None:
     """Create the Flink environment and execute the pipeline."""
-    env = StreamExecutionEnvironment.get_execution_environment()
+    require_java_compatible()
+    project_root = str(Path(__file__).resolve().parent.parent)
+    config_settings = Configuration()
+    python_executable = configure_pyflink_python(config_settings, project_root=project_root)
+    env = StreamExecutionEnvironment.get_execution_environment(config_settings)
     env.set_parallelism(config.parallelism)
+    env.set_python_executable(python_executable)
 
     if config.checkpoint_interval_ms > 0:
         env.enable_checkpointing(config.checkpoint_interval_ms)

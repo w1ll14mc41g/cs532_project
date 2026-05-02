@@ -137,8 +137,13 @@ class StreamMLConfig:
     parallelism: int = 1
     """Flink operator parallelism.  Keep at 1 for local MiniCluster runs."""
 
-    checkpoint_interval_ms: int = 10_000
-    """Flink checkpointing interval in milliseconds (0 = disabled)."""
+    checkpoint_interval_ms: int = 0
+    """Flink checkpointing interval in milliseconds (0 = disabled).
+
+    Disabled by default for local MiniCluster runs because the current
+    Python-collection source setup is intended for finite local execution
+    rather than checkpoint/recovery cycles.
+    """
     
     # ------------------------------------------------------------------ #
     # Logging                                                               #

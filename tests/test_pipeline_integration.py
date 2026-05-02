@@ -22,6 +22,8 @@ import numpy as np
 
 from src.config import StreamMLConfig
 from src.data.mnist_stream import MNISTRecord
+from pyflink.common import Configuration
+from src.runtime_checks import configure_pyflink_python, is_java_compatible, java_requirement_message
 
 
 # --------------------------------------------------------------------------- #
@@ -34,10 +36,17 @@ pyflink = pytest.importorskip(
 )
 
 
-def _java_available() -> bool:
-    """Return True iff 'java' is on PATH — required for Flink MiniCluster."""
-    from shutil import which
-    return which("java") is not None
+JAVA_SKIP_REASON = java_requirement_message()
+
+
+def _make_env():
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    config = Configuration()
+    python_executable = configure_pyflink_python(config, project_root=project_root)
+    env = pyflink.StreamExecutionEnvironment.get_execution_environment(config)
+    env.set_parallelism(1)
+    env.set_python_executable(python_executable)
+    return env
 
 
 # --------------------------------------------------------------------------- #
@@ -62,15 +71,13 @@ def _make_synthetic_records(n: int, dim: int = 784) -> list:
 # Tests                                                                        #
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.skipif(not _java_available(),
-                    reason="java not available; MiniCluster cannot start.")
+@pytest.mark.skipif(not is_java_compatible(), reason=JAVA_SKIP_REASON)
 def test_build_pipeline_assembles():
     """build_pipeline() should succeed without raising for a tiny synthetic stream."""
     from pyflink.datastream import StreamExecutionEnvironment
     from src.pipeline import build_pipeline
 
-    env = StreamExecutionEnvironment.get_execution_environment()
-    env.set_parallelism(1)
+    env = _make_env()
 
     config = StreamMLConfig(
         max_records=20,
@@ -89,8 +96,7 @@ def test_build_pipeline_assembles():
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(not _java_available(),
-                    reason="java not available; MiniCluster cannot start.")
+@pytest.mark.skipif(not is_java_compatible(), reason=JAVA_SKIP_REASON)
 def test_pipeline_runs_end_to_end(tmp_path):
     """Execute the pipeline on a 20-record synthetic stream.
 
@@ -100,8 +106,7 @@ def test_pipeline_runs_end_to_end(tmp_path):
     from pyflink.datastream import StreamExecutionEnvironment
     from src.pipeline import build_pipeline
 
-    env = StreamExecutionEnvironment.get_execution_environment()
-    env.set_parallelism(1)
+    env = _make_env()
 
     config = StreamMLConfig(
         max_records=20,
