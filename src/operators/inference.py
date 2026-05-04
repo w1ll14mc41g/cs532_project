@@ -147,6 +147,7 @@ class InferenceLabelingFunction(KeyedBroadcastProcessFunction):
         broadcast_state = ctx.get_broadcast_state(self._model_state_desc)
         model_bytes = broadcast_state.get("current_model")
         
+        has_trained_model = model_bytes is not None
         if model_bytes is None:
             # No model received yet - create default model
             model = self._create_default_model()
@@ -170,7 +171,8 @@ class InferenceLabelingFunction(KeyedBroadcastProcessFunction):
         should_label = self._should_label_sample(
             uncertainty=uncertainty,
             curr_tokens=curr_tokens,
-            ctx=ctx
+            ctx=ctx,
+            has_trained_model=has_trained_model,
         )
         
         # Consume token if labeled
@@ -251,7 +253,8 @@ class InferenceLabelingFunction(KeyedBroadcastProcessFunction):
         self,
         uncertainty: float,
         curr_tokens: int,
-        ctx: Optional[KeyedBroadcastProcessFunction.Context] = None
+        ctx: Optional[KeyedBroadcastProcessFunction.Context] = None,
+        has_trained_model: bool = True,
     ) -> bool:
         """
         Determine if a sample should be labeled based on token budget.
@@ -264,11 +267,20 @@ class InferenceLabelingFunction(KeyedBroadcastProcessFunction):
         Returns:
             True if sample should be labeled, False otherwise
         """
+        if curr_tokens <= 0:
+            return False
+
+        # Bootstrap training before any real model has been broadcast. The
+        # dummy SGDClassifier can be overconfident, so uncertainty alone can
+        # otherwise prevent all labels and starve the training operator.
+        if not has_trained_model:
+            return True
+
         # Get uncertainty threshold from config
         threshold = getattr(self.config, 'uncertainty_threshold', 0.5)
         
         # Label only if we have tokens AND uncertainty exceeds threshold
-        return curr_tokens > 0 and uncertainty > threshold
+        return uncertainty > threshold
     
     def _create_default_model(self) -> SGDClassifier:
         """

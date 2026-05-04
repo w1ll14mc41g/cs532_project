@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import time
 import pickle
+import sys
 from typing import Dict, List, Optional, Any, Tuple
 from dataclasses import dataclass, field
 from collections import deque
@@ -42,6 +43,13 @@ try:
     _HAS_RESOURCE = True
 except ImportError:
     _HAS_RESOURCE = False
+
+
+def _maxrss_to_mb(maxrss: float) -> float:
+    """Convert resource.ru_maxrss to MiB across macOS and Linux."""
+    if sys.platform == "darwin":
+        return maxrss / (1024.0 * 1024.0)
+    return maxrss / 1024.0
 
 
 # Metric collectors
@@ -276,6 +284,30 @@ class MLflowLogger:
         """
         if run_name is None:
             run_name = f"streamml_{int(time.time())}"
+
+        configured_run_id = getattr(self.config, "mlflow_run_id", None)
+        if configured_run_id:
+            active_run = mlflow.active_run()
+            if active_run is not None and active_run.info.run_id != configured_run_id:
+                mlflow.end_run(status="KILLED")
+            elif active_run is not None:
+                self.run_id = active_run.info.run_id
+                if tags:
+                    mlflow.set_tags(tags)
+                return self.run_id
+
+            run = mlflow.start_run(run_id=configured_run_id)
+            self.run_id = run.info.run_id
+            if tags:
+                mlflow.set_tags(tags)
+            return self.run_id
+
+        active_run = mlflow.active_run()
+        if active_run is not None:
+            self.run_id = active_run.info.run_id
+            if tags:
+                mlflow.set_tags(tags)
+            return self.run_id
         
         # Log configuration as parameters
         run = mlflow.start_run(run_name=run_name)
@@ -323,6 +355,7 @@ class MLflowLogger:
             loss: Optional loss value if available
         """
         metrics = {
+            "accuracy": accuracy,
             "training_accuracy": accuracy,
             "buffer_size": buffer_size,
             "labels_consumed": labels_consumed,
@@ -354,9 +387,12 @@ class MLflowLogger:
             memory_mb: Memory usage in MB
         """
         mlflow.log_metrics({
+            "latency_p50": latency_p50,
+            "latency_p99": latency_p99,
             "inference_latency_p50_ms": latency_p50,
             "inference_latency_p99_ms": latency_p99,
             "pipeline_throughput": throughput,
+            "memory_mb": memory_mb,
             "memory_usage_mb": memory_mb
         }, step=step)
     
@@ -427,7 +463,7 @@ class MLflowLogger:
     def log_memory_usage(self, step: int) -> None:
         try:
             if _HAS_RESOURCE:
-                memory_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+                memory_mb = _maxrss_to_mb(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
             else:
                 import psutil, os
                 memory_mb = psutil.Process(os.getpid()).memory_info().rss / (1024.0 * 1024.0)
@@ -437,7 +473,7 @@ class MLflowLogger:
     def _get_memory_usage(self) -> float:
         try:
             if _HAS_RESOURCE:
-                return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+                return _maxrss_to_mb(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
             else:
                 import psutil, os
                 return psutil.Process(os.getpid()).memory_info().rss / (1024.0 * 1024.0)
@@ -446,7 +482,8 @@ class MLflowLogger:
  
     def end_run(self) -> None:
         """End the current MLflow run."""
-        mlflow.end_run()
+        if mlflow.active_run() is not None:
+            mlflow.end_run()
     
     def __enter__(self):
         """Context manager entry."""
@@ -552,7 +589,7 @@ class MetricsSink:
         """Get current memory usage in MB"""
         try:
             if _HAS_RESOURCE:
-                return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+                return _maxrss_to_mb(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
             else:
                 import psutil, os
                 return psutil.Process(os.getpid()).memory_info().rss / (1024.0 * 1024.0)
@@ -655,7 +692,7 @@ def get_memory_usage_mb() -> float:
     """
     try:
         if _HAS_RESOURCE:
-            return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+            return _maxrss_to_mb(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
         else:
             import psutil, os
             return psutil.Process(os.getpid()).memory_info().rss / (1024.0 * 1024.0)
@@ -673,7 +710,9 @@ def create_mlflow_logger_from_config(config: StreamMLConfig) -> MLflowLogger:
     Returns:
         Configured MLflowLogger
     """
-    experiment_name = getattr(config, 'mlflow_experiment', 'streamml')
+    experiment_name = getattr(
+        config,
+        'mlflow_experiment_name',
+        getattr(config, 'mlflow_experiment', 'streamml')
+    )
     return MLflowLogger(config, experiment_name=experiment_name)
-
-

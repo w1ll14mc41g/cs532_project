@@ -256,6 +256,22 @@ def test_labeling_budget_low_uncertainty():
     assert should_label is False
 
 
+def test_labeling_budget_bootstraps_without_trained_model():
+    """Cold start labels while tokens exist even if the dummy model is confident."""
+    config = StreamMLConfig()
+    func = InferenceLabelingFunction(config)
+    func.config.uncertainty_threshold = 0.5
+
+    should_label = func._should_label_sample(
+        uncertainty=0.01,
+        curr_tokens=1,
+        ctx=None,
+        has_trained_model=False,
+    )
+
+    assert should_label is True
+
+
 def test_labeling_budget_custom_threshold():
     config = StreamMLConfig()
     func = InferenceLabelingFunction(config)
@@ -331,7 +347,9 @@ def test_process_element_with_default_model(mock_flink_context, default_config, 
     # Process element
     try:
         results = list(func.process_element(sample_mnist_record, mock_flink_context))
-        assert len(results) == 1 or len(results) == 0
+        assert len(results) == 2
+        assert isinstance(results[0], tuple)
+        assert results[1].is_labeled is True
     except Exception as e:
         print(e)
         raise

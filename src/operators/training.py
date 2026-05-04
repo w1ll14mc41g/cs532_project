@@ -10,15 +10,10 @@ import src.model_relay as model_relay
 from src.data.mnist_stream import ModelUpdate
 from src.eviction.fifo import FIFOEviction
 from src.eviction.reservoir import ReservoirEviction
-from src.metrics.logger import MLflowLogger
+from src.metrics.logger import MLflowLogger, get_memory_usage_mb
 import numpy as np
 import pickle
 import time
-try:
-    import resource
-    _HAS_RESOURCE = True
-except ImportError:
-    _HAS_RESOURCE = False
 
 
 class TrainingFunction(KeyedBroadcastProcessFunction):
@@ -160,16 +155,8 @@ class TrainingFunction(KeyedBroadcastProcessFunction):
                     )
                     
                     try:
-                        if _HAS_RESOURCE:
-                            import resource as _resource
-                            memory_mb = _resource.getrusage(_resource.RUSAGE_SELF).ru_maxrss / 1024.0
-                        else:
-                            import psutil, os
-                            memory_mb = psutil.Process(os.getpid()).memory_info().rss / (1024.0 * 1024.0)
-
                         import mlflow
-                        mlflow.log_metric("memory_mb", memory_mb, step=step)
-
+                        mlflow.log_metric("memory_mb", get_memory_usage_mb(), step=step)
                     except Exception:
                         pass
                 except Exception as e:

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass, field
-from typing import Tuple
+from typing import Optional, Tuple
 
 
 @dataclass
@@ -130,6 +130,9 @@ class StreamMLConfig:
 
     mlflow_tracking_uri: str = "mlruns"
     """Local directory used as the MLflow tracking store."""
+
+    mlflow_run_id: Optional[str] = None
+    """Existing MLflow run id reused by Flink worker operators."""
 
     # ------------------------------------------------------------------ #
     # Flink execution                                                       #

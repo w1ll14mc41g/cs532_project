@@ -55,6 +55,12 @@ from src.operators.source import build_source_stream
 from src.operators.inference import InferenceLabelingFunction
 from src.operators.training import TrainingFunction
 from src.runtime_checks import configure_pyflink_python, require_java_compatible
+from src.metrics.logger import (
+    LatencyTracker,
+    MLflowLogger,
+    ThroughputTracker,
+    get_memory_usage_mb,
+)
 
 
 # --------------------------------------------------------------------------- #
@@ -153,16 +159,34 @@ class InferenceSink(MapFunction):
     prints a progress line every 1 000 predictions.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, config: StreamMLConfig) -> None:
         super().__init__()
+        self.config = config
         self._count = 0
         self._correct = 0
         self._start_time: Optional[float] = None
+        self._last_logged_count = 0
+        self._latency_tracker = LatencyTracker(window_size=1000)
+        self._throughput_tracker = ThroughputTracker(window_sec=10.0)
+        self._mlflow_logger: Optional[MLflowLogger] = None
+
+    def open(self, runtime_context) -> None:
+        try:
+            self._mlflow_logger = MLflowLogger(
+                self.config,
+                experiment_name=self.config.mlflow_experiment_name,
+            )
+            self._mlflow_logger.start_run(run_name=self.config.mlflow_run_name)
+        except Exception as exc:
+            print(f"[Inference MLflow INIT ERROR] {exc}", flush=True)
+            self._mlflow_logger = None
 
     def map(self, value):
         if self._start_time is None:
             self._start_time = time.time()
         self._count += 1
+        self._latency_tracker.add(float(value.latency_ms))
+        self._throughput_tracker.add(1)
         if value.predicted_label == value.true_label:
             self._correct += 1
         if self._count % 1_000 == 0:
@@ -175,7 +199,34 @@ class InferenceSink(MapFunction):
                 f"throughput={throughput:.0f} rec/s",
                 flush=True,
             )
+        if self._count % 100 == 0:
+            self._log_mlflow_metrics()
         return value
+
+    def _log_mlflow_metrics(self) -> None:
+        if self._mlflow_logger is None or self._count == self._last_logged_count:
+            return
+
+        latency = self._latency_tracker.get_percentiles()
+        throughput = self._throughput_tracker.get_throughput()
+        self._mlflow_logger.log_inference_metrics(
+            step=self._count,
+            latency_p50=latency["p50"],
+            latency_p99=latency["p99"],
+            throughput=throughput,
+            memory_mb=get_memory_usage_mb(),
+        )
+        self._last_logged_count = self._count
+
+    def close(self) -> None:
+        try:
+            self._log_mlflow_metrics()
+        finally:
+            if self._mlflow_logger is not None:
+                try:
+                    self._mlflow_logger.end_run()
+                except Exception:
+                    pass
 
 
 # --------------------------------------------------------------------------- #
@@ -304,7 +355,7 @@ def build_pipeline(
     # ------------------------------------------------------------------ #
     # Inference output sink                                                #
     # ------------------------------------------------------------------ #
-    inference_result.map(InferenceSink()).print()
+    inference_result.map(InferenceSink(config)).print()
 
     # Training output sink – visible confirmation partial_fit is running.
     training_stream.print()
@@ -316,6 +367,31 @@ def build_pipeline(
 # Top-level entry point                                                        #
 # --------------------------------------------------------------------------- #
 
+def _normalize_mlflow_tracking_uri(config: StreamMLConfig, project_root: str) -> None:
+    """Make local tracking dirs absolute before config is sent to workers."""
+    uri = config.mlflow_tracking_uri
+    if not uri or "://" in uri:
+        return
+
+    path = Path(uri)
+    if not path.is_absolute():
+        config.mlflow_tracking_uri = str(Path(project_root) / path)
+
+
+def _start_shared_mlflow_run(config: StreamMLConfig) -> Optional[MLflowLogger]:
+    """Create one MLflow run id that all Flink Python operators can reuse."""
+    try:
+        logger = MLflowLogger(
+            config,
+            experiment_name=config.mlflow_experiment_name,
+        )
+        config.mlflow_run_id = logger.start_run(run_name=config.mlflow_run_name)
+        return logger
+    except Exception as exc:
+        print(f"[pipeline] MLflow disabled: {exc}", flush=True)
+        config.mlflow_run_id = None
+        return None
+
 def run(
     config: StreamMLConfig,
     records: Optional[List[MNISTRecord]] = None,
@@ -324,6 +400,8 @@ def run(
     """Create the Flink environment and execute the pipeline."""
     require_java_compatible()
     project_root = str(Path(__file__).resolve().parent.parent)
+    _normalize_mlflow_tracking_uri(config, project_root)
+    mlflow_logger = _start_shared_mlflow_run(config)
     config_settings = Configuration()
     python_executable = configure_pyflink_python(config_settings, project_root=project_root)
     env = StreamExecutionEnvironment.get_execution_environment(config_settings)
@@ -337,9 +415,13 @@ def run(
 
     print("[pipeline] Submitting Flink job …", flush=True)
     start = time.time()
-    env.execute("stream-ml: Stream-Based Continual Learning")
-    elapsed = time.time() - start
-    print(f"[pipeline] Job finished in {elapsed:.1f}s", flush=True)
+    try:
+        env.execute("stream-ml: Stream-Based Continual Learning")
+        elapsed = time.time() - start
+        print(f"[pipeline] Job finished in {elapsed:.1f}s", flush=True)
+    finally:
+        if mlflow_logger is not None:
+            mlflow_logger.end_run()
 
 
 if __name__ == "__main__":
